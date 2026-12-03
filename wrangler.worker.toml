@@ -1,0 +1,5 @@
+name = "hawa-closet-worker"
+main = "src/index.ts"
+compatibility_date = "2026-12-03"
+workers_dev = true
+keep_vars = true

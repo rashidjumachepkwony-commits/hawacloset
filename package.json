@@ -1,0 +1,19 @@
+{
+  "name": "hawa-closet",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "pages:build": "node scripts/build-pages.mjs",
+    "pages:dev": "npm run pages:build && wrangler pages dev dist --port 8788",
+    "worker:dev": "wrangler dev --config wrangler.worker.toml --local --port 8787",
+    "worker:check": "wrangler deploy --config wrangler.worker.toml --dry-run",
+    "worker:deploy": "wrangler deploy --config wrangler.worker.toml"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
+  }
+}
