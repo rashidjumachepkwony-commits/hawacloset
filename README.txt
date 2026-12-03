@@ -2,10 +2,10 @@ HAWA CLOSET — CLOUDFLARE SETUP
 
 This repository contains the existing single-file storefront, a Cloudflare Pages
 static-site build configured in `wrangler.toml`, a separate Cloudflare Worker
-API configured in `wrangler.worker.toml`, and a Supabase migration.
-The storefront still uses its existing browser-side application data. The
-Worker currently provides a health endpoint and a public product-list endpoint;
-it does not yet replace the storefront's local admin, order, or customer storage.
+API configured in `wrangler.worker.toml`, and Supabase migrations.
+Products are loaded from Supabase. Authorized store admins can add, edit, and
+delete products, with photos uploaded to Supabase Storage. Orders and the other
+business-suite records continue to use their existing browser-side storage.
 
 Requirements
 - Node.js 20 or newer and npm
@@ -16,7 +16,9 @@ Requirements
 Local development
 1. Run `npm install`.
 2. Copy `.dev.vars.example` to `.dev.vars` and fill in the Supabase project URL
-   and anon key. Keep `.dev.vars` private; it is excluded from Git.
+   and keys, an authorized admin email, and the local origin. Keep `.dev.vars`
+   private; it is excluded from Git. The service-role key must never be exposed
+   in browser code.
 3. Run `npm run worker:dev` to start the API at http://localhost:8787.
 4. In another terminal, run `npm run pages:dev` to build and serve the site at
    http://localhost:8788.
@@ -28,26 +30,37 @@ The local example permits the Pages development origin on the Worker. Set
 Do not use `*` for production.
 
 Supabase
-1. Apply `supabase/20261203140000_harden_rls.sql` to the Supabase project after
-   the existing schema has been created. You can use the Supabase SQL Editor.
-2. Configure `SUPABASE_URL` and `SUPABASE_ANON_KEY` as Worker variables.
-   The Worker only reads public product fields and does not need a service-role
-   key. Never put a Supabase service-role key in the storefront or this Worker.
-3. The RLS migration allows public reads of products and denies public access to
-   orders, customers, campaigns, and expenses.
+1. If not already applied, run `supabase/20240101_initial_schema.sql` in the
+   Supabase SQL Editor to create the tables.
+2. Apply `supabase/20261203140000_harden_rls.sql`, followed by
+   `supabase/20261203162000_product_image_storage.sql`. The latter creates the
+   public-read `product-images` bucket, restricted to JPEG, PNG, and WebP files
+   up to 5 MB. Only the Worker can upload or delete images.
+3. In Supabase Authentication, create an email/password user for the store
+   owner. Use a unique, strong password and ensure the email is confirmed. Do
+   not enable public sign-ups for this admin account.
+4. The Worker checks admin identities against the `ADMIN_EMAILS` allowlist.
+   Use the same email address as the Supabase Auth user.
 
 Deploy the Worker
 1. Run `npx wrangler login` and complete Cloudflare's browser authorization.
 2. Run `npm run worker:deploy` from the repository root.
 3. In Cloudflare Dashboard, open the `hawa-closet-worker` Worker and set these
    production variables under Settings > Variables and Secrets:
-   - `SUPABASE_URL`: your Supabase project URL.
-   - `SUPABASE_ANON_KEY`: your Supabase anon key.
-   - `ALLOWED_ORIGINS`: your exact Pages production URL, for example
-     `https://<your-pages-project>.pages.dev`. Add a custom domain only if one is
-     configured. Save and deploy the Worker after changing variables.
-4. Test `https://hawa-closet-worker.<your-workers-subdomain>.workers.dev/api/health`
-   and `/api/products`.
+   - `SUPABASE_URL`: your Supabase project URL (Text).
+   - `SUPABASE_ANON_KEY`: the Supabase anon/public key (Secret).
+   - `SUPABASE_SERVICE_ROLE_KEY`: the legacy `service_role` secret key
+     (Secret). This privileged key is needed for product writes and storage
+     uploads; it must only exist in Worker secrets and must never be exposed to
+     the browser or committed to Git.
+   - `ADMIN_EMAILS`: comma-separated email allowlist for store administrators
+     (Text). Start with only the owner's Supabase Auth email.
+   - `ALLOWED_ORIGINS`: comma-separated exact storefront origins (Text), such
+     as `https://hawacloset.pages.dev,https://hawacloset.startechafrica.co.ke`.
+     Only include the custom domain once it points to Pages.
+   Save and deploy the Worker after setting the variables/secrets.
+4. Test `https://hawa-closet-worker.<your-workers-subdomain>.workers.dev/api/health`.
+   It should return `"productManagementConfigured":true`.
 
 Deploy the Pages site with Git integration
 1. In Cloudflare Dashboard, open Workers & Pages and create a Pages application
@@ -80,7 +93,18 @@ Current scope
 - `/api/health`: reports whether the Worker has Supabase configuration without
   exposing credentials.
 - `GET /api/products`: reads up to 100 public products from Supabase.
-- Product writes, orders, customer records, admin authentication, payments, and
-  automated Facebook/TikTok/WhatsApp publishing are not implemented by this
-  hosting setup. The storefront's existing local data and WhatsApp checkout
+- Product writes and image upload/delete require the storage migration, the
+  Worker secrets and admin allowlist above, and an authorized Supabase Auth
+  account. The storefront's existing local order data and WhatsApp checkout
   behavior remain unchanged.
+- Admin sign-in uses Supabase email/password. Access and refresh tokens are held
+  in the current browser tab's session storage; sign out clears the session.
+- Before syncing cloud products, the app preserves the prior browser catalogue
+  under `hawa_legacy_products_backup_v1`. In the product editor, use the
+  download-backup button to export that previous local catalogue if needed.
+- In the Business Suite, open Products > Add product. Enter a product name,
+  category, KSh price, stock quantity, comma-separated sizes and colour names,
+  a description, and a JPEG/PNG/WebP photo (up to 5 MB). Example details:
+  name “Quality Track Suit – 3pc Set”, price `3500`, sizes `4XL, 5XL, 6XL, 7XL`,
+  colours as their actual names, and a description describing the set. Save the
+  product; it is stored in Supabase and appears in the public catalogue.
